@@ -21,7 +21,8 @@
 Keep the Vercel project root set to this repository's root. The included
 [`vercel.json`](vercel.json) builds Flutter Web and publishes `build/web`,
 and redirects the old `/dashboard.html` URL to the Flutter app. The build
-script installs Flutter 3.47.4 when it is not already available.
+script installs Flutter 3.47.4 when it is not already available and verifies
+the SDK archive's SHA-256 checksum before extracting it.
 
 The app persists admin profiles, materials, products, production batches,
 activity history, and product/admin/production photos. Dashboard summary
