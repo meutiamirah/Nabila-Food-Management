@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nabila_food/data/app_repository.dart';
 import 'package:nabila_food/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test(
@@ -19,6 +20,22 @@ void main() {
       final logs = await repository.getActivityLogs();
       expect(logs.map((log) => log['action']), ['DELETE', 'UPDATE', 'INSERT']);
       expect(logs.first['record_name'], 'Tepung Beras Premium');
+    },
+  );
+
+  test(
+    'in-memory repository deletes only the selected activity notification',
+    () async {
+      final repository = InMemoryAppRepository();
+      await repository.saveMaterial({'name': 'Tepung'});
+      await repository.saveProduct({'name': 'Keripik'});
+      final logs = await repository.getActivityLogs();
+
+      await repository.deleteActivityLog(logs.first['id'] as String);
+
+      final remainingLogs = await repository.getActivityLogs();
+      expect(remainingLogs, hasLength(1));
+      expect(remainingLogs.single['record_name'], 'Tepung');
     },
   );
 
@@ -198,6 +215,29 @@ void main() {
     expect(find.text('Tepung Beras'), findsOneWidget);
   });
 
+  testWidgets('notifications can be read and deleted individually', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    _usePhoneSize(tester);
+    final repository = InMemoryAppRepository();
+    await repository.saveMaterial({'name': 'Tepung Beras'});
+    await _openDashboard(tester, repository: repository);
+
+    await tester.tap(find.byTooltip('Notifikasi'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 belum dibaca'), findsOneWidget);
+
+    await tester.tap(find.text('Bahan baku ditambahkan'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 belum dibaca'), findsOneWidget);
+
+    await tester.tap(find.text('Hapus'));
+    await tester.pumpAndSettle();
+    expect(find.text('Belum ada notifikasi.'), findsOneWidget);
+    expect(repository.activityLogs, isEmpty);
+  });
+
   testWidgets('login validation prevents navigation with empty fields', (
     tester,
   ) async {
@@ -231,6 +271,31 @@ void main() {
     expect(find.text('Top Product Hari Ini'), findsNothing);
     expect(find.text('Aktivitas Produksi & Pengemasan'), findsOneWidget);
     expect(find.text('Produk Sedang Dikemas'), findsNothing);
+  });
+
+  testWidgets('dashboard date matches the current local date', (tester) async {
+    _usePhoneSize(tester);
+    await _openDashboard(tester);
+
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
+    ];
+    final today = DateTime.now();
+    expect(
+      find.text('Hari Ini, ${today.day} ${months[today.month - 1]}'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('logout signs out and returns to the login screen', (
@@ -379,7 +444,10 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
     await tester.tap(find.byKey(const ValueKey('production-station')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Area Penggorengan'));
+    for (var station = 1; station <= 5; station++) {
+      expect(find.text('Area Penggorengan $station'), findsOneWidget);
+    }
+    await tester.tap(find.text('Area Penggorengan 1'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byIcon(Icons.add));
     await tester.tap(find.byIcon(Icons.add));
@@ -396,23 +464,23 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('production-station')));
     await tester.pumpAndSettle();
-    expect(find.text('Area Penggorengan'), findsNothing);
-    await tester.tap(find.text('Area Penirisan'));
+    expect(find.text('Area Penggorengan 1'), findsNothing);
+    await tester.tap(find.text('Area Penggorengan 2'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Simpan Produksi'));
     await tester.pumpAndSettle();
     expect(repository.productionBatches, hasLength(2));
     expect(repository.productionBatches.map((batch) => batch['station']), [
-      'Area Penggorengan',
-      'Area Penirisan',
+      'Area Penggorengan 1',
+      'Area Penggorengan 2',
     ]);
     expect(repository.products.single['stock'], 30);
     expect(find.text('3 Batch'), findsOneWidget);
     expect(find.text('Keripik Pisang'), findsNWidgets(2));
     await tester.tap(find.byTooltip('Dashboard'));
     await tester.pumpAndSettle();
-    expect(find.text('Area Penggorengan • 2 batch • 20 pcs'), findsOneWidget);
-    expect(find.text('Area Penirisan • 1 batch • 10 pcs'), findsOneWidget);
+    expect(find.text('Area Penggorengan 1 • 2 batch • 20 pcs'), findsOneWidget);
+    expect(find.text('Area Penggorengan 2 • 1 batch • 10 pcs'), findsOneWidget);
     await tester.tap(find.byTooltip('Produk'));
     await tester.pumpAndSettle();
     expect(find.text('Stok Siap'), findsOneWidget);
@@ -457,7 +525,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('production-station')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Area Penggorengan'));
+    await tester.tap(find.text('Area Penggorengan 1'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Simpan Produksi'));
     await tester.tap(find.text('Simpan Produksi'));

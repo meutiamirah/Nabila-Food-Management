@@ -17,6 +17,7 @@ abstract interface class AppRepository {
   Future<void> deleteProductionBatch(String id);
 
   Future<List<Map<String, dynamic>>> getActivityLogs();
+  Future<void> deleteActivityLog(String id);
   Future<void> clearActivityLogs();
 
   Future<Map<String, dynamic>?> getAdminProfile();
@@ -178,6 +179,15 @@ class SupabaseAppRepository implements AppRepository {
         .order('created_at', ascending: false)
         .limit(100);
     return List<Map<String, dynamic>>.from(rows);
+  }
+
+  @override
+  Future<void> deleteActivityLog(String id) async {
+    await _supabase
+        .from('activity_logs')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', _userId);
   }
 
   @override
@@ -565,6 +575,11 @@ class InMemoryAppRepository implements AppRepository {
   @override
   Future<List<Map<String, dynamic>>> getActivityLogs() async =>
       List.of(activityLogs);
+
+  @override
+  Future<void> deleteActivityLog(String id) async {
+    activityLogs.removeWhere((log) => log['id'] == id);
+  }
 
   @override
   Future<void> clearActivityLogs() async => activityLogs.clear();

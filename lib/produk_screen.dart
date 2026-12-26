@@ -75,11 +75,13 @@ class ProdukScreen extends StatefulWidget {
     super.key,
     required this.repository,
     required this.onStartBatch,
+    this.onActivityChanged,
     this.refreshVersion = 0,
   });
 
   final AppRepository repository;
   final VoidCallback onStartBatch;
+  final VoidCallback? onActivityChanged;
   final int refreshVersion;
 
   @override
@@ -186,6 +188,7 @@ class _ProdukScreenState extends State<ProdukScreen> {
           if (index != -1) _products[index] = saved;
         }
       });
+      widget.onActivityChanged?.call();
     } catch (error) {
       if (mounted) _showMessage('Produk gagal disimpan: $error');
     }
@@ -227,8 +230,10 @@ class _ProdukScreenState extends State<ProdukScreen> {
     if (added == 0) {
       _showMessage('Semua resep sudah ada. Tidak ada data yang diubah.');
     } else if (skipped > 0) {
+      widget.onActivityChanged?.call();
       _showMessage('$added resep ditambahkan, $skipped resep dilewati.');
     } else {
+      widget.onActivityChanged?.call();
       _showMessage('$added resep berhasil ditambahkan.');
     }
   }
@@ -328,6 +333,7 @@ class _ProdukScreenState extends State<ProdukScreen> {
       }
       if (!mounted) return false;
       setState(() => _products.remove(product));
+      widget.onActivityChanged?.call();
       return true;
     } catch (error) {
       if (mounted) _showMessage('Produk gagal dihapus: $error');
@@ -1820,6 +1826,7 @@ class _ProductCard extends StatelessWidget {
                             product.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
+                            softWrap: false,
                             style: const TextStyle(
                               color: _ink,
                               fontSize: 12,

@@ -10,10 +10,12 @@ class BahanBakuScreen extends StatefulWidget {
   const BahanBakuScreen({
     super.key,
     required this.repository,
+    this.onActivityChanged,
     this.refreshVersion = 0,
   });
 
   final AppRepository repository;
+  final VoidCallback? onActivityChanged;
   final int refreshVersion;
 
   @override
@@ -110,6 +112,7 @@ class _BahanBakuScreenState extends State<BahanBakuScreen> {
         _lowStockOnly = false;
         _searchController.clear();
       });
+      widget.onActivityChanged?.call();
       _showMessage('${saved.name} berhasil ditambahkan.');
     } catch (error) {
       if (mounted) _showMessage('Bahan baku gagal disimpan: $error');
@@ -131,6 +134,7 @@ class _BahanBakuScreenState extends State<BahanBakuScreen> {
         setState(() {
           if (index != -1) _materials.removeAt(index);
         });
+        widget.onActivityChanged?.call();
         _showMessage('${material.name} berhasil dihapus.');
       } else {
         final saved = _MaterialStock.fromJson(
@@ -140,6 +144,7 @@ class _BahanBakuScreenState extends State<BahanBakuScreen> {
         setState(() {
           if (index != -1) _materials[index] = saved;
         });
+        widget.onActivityChanged?.call();
         _showMessage('Data ${saved.name} berhasil diperbarui.');
       }
     } catch (error) {
@@ -161,6 +166,7 @@ class _BahanBakuScreenState extends State<BahanBakuScreen> {
       );
       if (!mounted) return;
       setState(() => _materials[index] = saved);
+      widget.onActivityChanged?.call();
       _showMessage('Stok ${material.name} berhasil ditambahkan.');
     } catch (error) {
       if (mounted) _showMessage('Stok gagal diperbarui: $error');
@@ -191,6 +197,7 @@ class _BahanBakuScreenState extends State<BahanBakuScreen> {
       await widget.repository.deleteMaterial(material.id);
       if (!mounted) return;
       setState(() => _materials.removeWhere((item) => item.id == material.id));
+      widget.onActivityChanged?.call();
       _showMessage('${material.name} berhasil dihapus.');
     } catch (error) {
       if (mounted) _showMessage('Bahan baku gagal dihapus: $error');

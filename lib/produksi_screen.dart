@@ -9,19 +9,23 @@ const _ink = Color(0xFF202720);
 const _page = Color(0xFFF8F9F3);
 const _amber = Color(0xFFFFB900);
 const _productionLocations = [
-  'Area Penggorengan',
-  'Area Penirisan',
-  'Area Pengemasan',
+  'Area Penggorengan 1',
+  'Area Penggorengan 2',
+  'Area Penggorengan 3',
+  'Area Penggorengan 4',
+  'Area Penggorengan 5',
 ];
 
 class ProduksiScreen extends StatefulWidget {
   const ProduksiScreen({
     super.key,
     required this.repository,
+    this.onActivityChanged,
     this.onStockChanged,
   });
 
   final AppRepository repository;
+  final VoidCallback? onActivityChanged;
   final VoidCallback? onStockChanged;
 
   @override
@@ -229,6 +233,7 @@ class _ProduksiScreenState extends State<ProduksiScreen> {
           if (index != -1) _batches[index] = saved;
         }
       });
+      widget.onActivityChanged?.call();
       if (result.productId != null) widget.onStockChanged?.call();
     } catch (error) {
       if (mounted) _showMessage('Data produksi gagal disimpan: $error');
@@ -267,6 +272,7 @@ class _ProduksiScreenState extends State<ProduksiScreen> {
         }
         if (!mounted) return;
         setState(() => _batches.remove(batch));
+        widget.onActivityChanged?.call();
         if (batch.productId != null || batch.materialUsage.isNotEmpty) {
           widget.onStockChanged?.call();
         }
@@ -793,7 +799,7 @@ class _ProductionFormScreenState extends State<_ProductionFormScreen> {
   void initState() {
     super.initState();
     final batch = widget.batch;
-    _selectedLocation = batch?.station.isNotEmpty == true
+    _selectedLocation = _productionLocations.contains(batch?.station)
         ? batch!.station
         : null;
     if (batch == null && widget.products.isNotEmpty) {
@@ -850,10 +856,8 @@ class _ProductionFormScreenState extends State<_ProductionFormScreen> {
   }
 
   Widget _buildLocationSelector() {
-    final locations = _productionLocations.toSet();
     final selectedLocation = _selectedLocation;
-    if (selectedLocation != null) locations.add(selectedLocation);
-    final availableLocations = locations.where(
+    final availableLocations = _productionLocations.where(
       (location) =>
           !widget.usedLocations.contains(location) ||
           location == selectedLocation,
@@ -1041,80 +1045,92 @@ class _ProductionFormScreenState extends State<_ProductionFormScreen> {
         borderRadius: BorderRadius.circular(22),
         border: Border.all(color: const Color(0xFFE1E5DC)),
       ),
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: product.photoBytes == null
-                ? Image.asset(
-                    product.image,
-                    width: 70,
-                    height: 70,
-                    fit: BoxFit.cover,
-                    errorBuilder: _productImageError,
-                  )
-                : Image.memory(
-                    product.photoBytes!,
-                    width: 70,
-                    height: 70,
-                    fit: BoxFit.cover,
-                    errorBuilder: _productImageError,
-                  ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  product.name,
-                  style: const TextStyle(
-                    color: _ink,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF126B35),
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                  child: Text(
-                    'Resep: ${_formatProductionQuantity(product.recipeYieldKg ?? 0)} kg',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final useCompactLayout = constraints.maxWidth < 380;
+          final imageSize = useCompactLayout ? 64.0 : 70.0;
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: product.photoBytes == null
+                    ? Image.asset(
+                        product.image,
+                        width: imageSize,
+                        height: imageSize,
+                        fit: BoxFit.cover,
+                        errorBuilder: _productImageError,
+                      )
+                    : Image.memory(
+                        product.photoBytes!,
+                        width: imageSize,
+                        height: imageSize,
+                        fit: BoxFit.cover,
+                        errorBuilder: _productImageError,
+                      ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      product.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      softWrap: false,
+                      style: const TextStyle(
+                        color: _ink,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Resep: ${_formatProductionQuantity(product.recipeYieldKg ?? 0)} kg',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: _green,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: _buildSummaryMini(
+                            Icons.scale_outlined,
+                            'Hasil Resep',
+                            '${_formatProductionQuantity(product.recipeYieldKg ?? 0)} kg',
+                          ),
+                        ),
+                        Expanded(
+                          child: _buildSummaryMini(
+                            Icons.inventory_2_outlined,
+                            'Berat / pcs',
+                            '${_formatProductionQuantity(product.weightPerPieceGram ?? 0)} g',
+                          ),
+                        ),
+                        Expanded(
+                          child: _buildSummaryMini(
+                            Icons.card_giftcard_outlined,
+                            'Estimasi',
+                            '${pcsPerBatch ?? 0} pcs',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          _buildSummaryMini(
-            Icons.scale_outlined,
-            'Hasil Resep',
-            '${_formatProductionQuantity(product.recipeYieldKg ?? 0)} kg',
-          ),
-          const SizedBox(width: 8),
-          _buildSummaryMini(
-            Icons.inventory_2_outlined,
-            'Berat / pcs',
-            '${_formatProductionQuantity(product.weightPerPieceGram ?? 0)} g',
-          ),
-          const SizedBox(width: 8),
-          _buildSummaryMini(
-            Icons.card_giftcard_outlined,
-            'Estimasi',
-            '${pcsPerBatch ?? 0} pcs',
-          ),
-        ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }

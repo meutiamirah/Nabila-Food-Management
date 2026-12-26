@@ -9,6 +9,7 @@ import 'package:nabila_food/data/app_repository.dart';
 import 'package:nabila_food/data/supabase_config.dart';
 import 'package:nabila_food/produk_screen.dart';
 import 'package:nabila_food/produksi_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const _green = Color(0xFF07551C);
@@ -408,13 +409,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int _activityLogsRequestVersion = 0;
   List<Map<String, dynamic>> _activityLogs = [];
   List<_ActivityData> _productionActivities = [];
+  SharedPreferences? _notificationPreferences;
+  Set<String> _readNotificationIds = {};
+  bool _notificationStateLoaded = false;
+
+  int get _unreadNotificationCount => _notificationStateLoaded
+      ? _activityLogs
+            .where(
+              (log) => !_readNotificationIds.contains(log['id']?.toString()),
+            )
+            .length
+      : 0;
 
   @override
   void initState() {
     super.initState();
     _loadAdminProfile();
     _loadDashboardCounts();
-    _loadActivityLogs();
+    unawaited(_loadNotificationState());
   }
 
   @override
@@ -500,6 +512,264 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _showMessage('Log aktivitas gagal dimuat: $error');
       }
     }
+  }
+
+  Future<void> _loadNotificationState() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final stored = preferences.getString('nabila_read_notification_ids');
+      final decoded = jsonDecode(stored ?? '[]');
+      if (decoded is! List || decoded.any((id) => id is! String)) {
+        throw const FormatException('Data notifikasi tersimpan tidak valid.');
+      }
+      _notificationPreferences = preferences;
+      _readNotificationIds = decoded.cast<String>().toSet();
+    } catch (error) {
+      if (mounted) {
+        _showMessage('Status notifikasi gagal dimuat: $error');
+      }
+    }
+    if (!mounted) return;
+    setState(() => _notificationStateLoaded = true);
+    await _loadActivityLogs();
+  }
+
+  Future<void> _saveReadNotificationIds(Set<String> ids) async {
+    final preferences = _notificationPreferences;
+    if (preferences == null) return;
+    try {
+      final saved = await preferences.setString(
+        'nabila_read_notification_ids',
+        jsonEncode(ids.toList()),
+      );
+      if (!saved) throw StateError('Status dibaca tidak berhasil disimpan.');
+    } catch (error) {
+      if (mounted) _showMessage('Status notifikasi gagal disimpan: $error');
+    }
+  }
+
+  Future<void> _markNotificationRead(String id) async {
+    if (_readNotificationIds.contains(id)) return;
+    final updatedIds = {..._readNotificationIds, id};
+    setState(() => _readNotificationIds = updatedIds);
+    await _saveReadNotificationIds(updatedIds);
+  }
+
+  Future<void> _markAllNotificationsRead() async {
+    final updatedIds = {
+      ..._readNotificationIds,
+      for (final log in _activityLogs)
+        if (log['id'] != null) log['id'].toString(),
+    };
+    setState(() => _readNotificationIds = updatedIds);
+    await _saveReadNotificationIds(updatedIds);
+  }
+
+  Future<void> _deleteNotification(Map<String, dynamic> notification) async {
+    final id = notification['id']?.toString();
+    if (id == null || id.isEmpty) {
+      _showMessage('Notifikasi tidak memiliki ID yang valid.');
+      return;
+    }
+    try {
+      await widget.repository.deleteActivityLog(id);
+      if (!mounted) return;
+      final updatedReadIds = {..._readNotificationIds}..remove(id);
+      setState(() {
+        _activityLogs.removeWhere((log) => log['id']?.toString() == id);
+        _readNotificationIds = updatedReadIds;
+      });
+      await _saveReadNotificationIds(updatedReadIds);
+    } catch (error) {
+      if (mounted) _showMessage('Notifikasi gagal dihapus: $error');
+    }
+  }
+
+  Future<void> _openNotifications() async {
+    await _loadActivityLogs();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: _pageColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final notifications = _activityLogs;
+          return SizedBox(
+            height: MediaQuery.sizeOf(context).height * 0.78,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 16, 10),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Notifikasi',
+                          style: TextStyle(
+                            color: _ink,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '$_unreadNotificationCount belum dibaca',
+                        style: const TextStyle(
+                          color: Color(0xFF5B665C),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_unreadNotificationCount > 0)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () async {
+                        await _markAllNotificationsRead();
+                        if (sheetContext.mounted) setSheetState(() {});
+                      },
+                      child: const Text('Tandai semua dibaca'),
+                    ),
+                  ),
+                Expanded(
+                  child: notifications.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'Belum ada notifikasi.',
+                            style: TextStyle(color: Color(0xFF5B665C)),
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                          itemCount: notifications.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (context, index) {
+                            final notification = notifications[index];
+                            final id = notification['id']?.toString();
+                            final isRead =
+                                id == null || _readNotificationIds.contains(id);
+                            final activity = _ActivityLog.fromMap(notification);
+                            return Container(
+                              decoration: BoxDecoration(
+                                color: isRead
+                                    ? Colors.white
+                                    : const Color(0xFFEAF4EC),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: isRead
+                                      ? const Color(0xFFE5EAE2)
+                                      : const Color(0xFFB5D6BC),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(16),
+                                      onTap: id == null
+                                          ? null
+                                          : () async {
+                                              await _markNotificationRead(id);
+                                              if (sheetContext.mounted) {
+                                                setSheetState(() {});
+                                              }
+                                            },
+                                      child: Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          12,
+                                          12,
+                                          4,
+                                          12,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              isRead
+                                                  ? Icons.mark_email_read
+                                                  : Icons.notifications_active,
+                                              color: activity.color,
+                                              size: 22,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    activity.label,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      color: _ink,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      fontSize: 13,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 3),
+                                                  Text(
+                                                    activity.detail,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      color: Color(0xFF5B665C),
+                                                      fontSize: 11,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 3),
+                                                  Text(
+                                                    activity.time,
+                                                    style: const TextStyle(
+                                                      color: Color(0xFF778174),
+                                                      fontSize: 10,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: () async {
+                                      await _deleteNotification(notification);
+                                      if (sheetContext.mounted) {
+                                        setSheetState(() {});
+                                      }
+                                    },
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: Colors.red.shade700,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                      ),
+                                    ),
+                                    child: const Text('Hapus'),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
   void _onActivityChanged() {
@@ -606,9 +876,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 _DashboardHeader(
                   adminName: _adminName,
                   adminPhoto: _adminPhoto,
-                  onNotificationsTap: () {
-                    _showMessage('Tidak ada notifikasi baru.');
-                  },
+                  unreadNotificationCount: _unreadNotificationCount,
+                  onNotificationsTap: _openNotifications,
                 ),
                 Expanded(
                   child: IndexedStack(
@@ -669,15 +938,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                       BahanBakuScreen(
                         repository: widget.repository,
+                        onActivityChanged: _onActivityChanged,
                         refreshVersion: _materialsRefreshVersion,
                       ),
                       ProdukScreen(
                         repository: widget.repository,
                         onStartBatch: () => _selectTab(3),
+                        onActivityChanged: _onActivityChanged,
                         refreshVersion: _productsRefreshVersion,
                       ),
                       ProduksiScreen(
                         repository: widget.repository,
+                        onActivityChanged: _onActivityChanged,
                         onStockChanged: _onProductionStockChanged,
                       ),
                       ActivityScreen(
@@ -1336,11 +1608,13 @@ class _DashboardHeader extends StatelessWidget {
   const _DashboardHeader({
     required this.adminName,
     required this.adminPhoto,
+    required this.unreadNotificationCount,
     required this.onNotificationsTap,
   });
 
   final String adminName;
   final Uint8List? adminPhoto;
+  final int unreadNotificationCount;
   final VoidCallback onNotificationsTap;
 
   @override
@@ -1388,7 +1662,43 @@ class _DashboardHeader extends StatelessWidget {
             onPressed: onNotificationsTap,
             tooltip: 'Notifikasi',
             visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.notifications_none, size: 21),
+            icon: SizedBox(
+              width: 30,
+              height: 30,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  const Center(child: Icon(Icons.notifications_none, size: 21)),
+                  if (unreadNotificationCount > 0)
+                    Positioned(
+                      top: -3,
+                      right: -5,
+                      child: Container(
+                        constraints: const BoxConstraints(
+                          minWidth: 16,
+                          minHeight: 16,
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFD84343),
+                          borderRadius: BorderRadius.all(Radius.circular(99)),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          unreadNotificationCount > 99
+                              ? '99+'
+                              : '$unreadNotificationCount',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
           const SizedBox(width: 6),
           _AdminAvatar(name: adminName, photo: adminPhoto, size: 30),
@@ -1398,10 +1708,70 @@ class _DashboardHeader extends StatelessWidget {
   }
 }
 
-class _GreetingRow extends StatelessWidget {
+class _GreetingRow extends StatefulWidget {
   const _GreetingRow({required this.adminName});
 
   final String adminName;
+
+  @override
+  State<_GreetingRow> createState() => _GreetingRowState();
+}
+
+class _GreetingRowState extends State<_GreetingRow>
+    with WidgetsBindingObserver {
+  static const _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
+
+  late DateTime _today;
+  Timer? _midnightTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _today = DateTime.now();
+    WidgetsBinding.instance.addObserver(this);
+    _scheduleMidnightRefresh();
+  }
+
+  @override
+  void dispose() {
+    _midnightTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void _scheduleMidnightRefresh() {
+    _midnightTimer?.cancel();
+    final now = DateTime.now();
+    final midnight = DateTime(now.year, now.month, now.day + 1);
+    _midnightTimer = Timer(
+      midnight.difference(now) + const Duration(seconds: 1),
+      _refreshDate,
+    );
+  }
+
+  void _refreshDate() {
+    if (!mounted) return;
+    setState(() => _today = DateTime.now());
+    _scheduleMidnightRefresh();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshDate();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1409,7 +1779,7 @@ class _GreetingRow extends StatelessWidget {
       children: [
         Expanded(
           child: Text(
-            'Halo, $adminName! 👋',
+            'Halo, ${widget.adminName}! 👋',
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w700,
@@ -1424,13 +1794,17 @@ class _GreetingRow extends StatelessWidget {
             border: Border.all(color: const Color(0xFFE4E8DE)),
             borderRadius: BorderRadius.circular(999),
           ),
-          child: const Row(
+          child: Row(
             children: [
-              Icon(Icons.calendar_month_outlined, size: 12, color: _green),
-              SizedBox(width: 4),
+              const Icon(
+                Icons.calendar_month_outlined,
+                size: 12,
+                color: _green,
+              ),
+              const SizedBox(width: 4),
               Text(
-                'Hari Ini, 24 Mei',
-                style: TextStyle(
+                'Hari Ini, ${_today.day} ${_months[_today.month - 1]}',
+                style: const TextStyle(
                   color: _green,
                   fontSize: 8,
                   fontWeight: FontWeight.w700,
