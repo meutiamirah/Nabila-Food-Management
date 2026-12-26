@@ -45,3 +45,6 @@ Re-run `supabase/schema.sql` to add the recipe-item fields and stock-safe
 production functions before using this flow. Edit previously imported starter
 recipes to link their text ingredients to inventory materials and enter the
 per-batch quantities before selecting them in production.
+## Android APK
+
+Download the [latest Android APK](https://github.com/meutiamirah/Nabila-Food-Management/raw/refs/heads/main/app-release.apk) to your Android device. Open the downloaded file and follow the installation prompts. If Android blocks it, allow your browser or file manager to install unknown apps, then try again.
