@@ -1443,23 +1443,28 @@ class _EditMaterialScreenState extends State<_EditMaterialScreen> {
           ),
           const SizedBox(width: 3),
           Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: const [
-                Text(
-                  'Edit Bahan Baku',
-                  style: TextStyle(
-                    color: _ink,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: const [
+                  Text(
+                    'Edit Bahan Baku',
+                    style: TextStyle(
+                      color: _ink,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-                Text(
-                  'Detail & Penyesuaian Stok',
-                  style: TextStyle(color: Color(0xFF5F675C), fontSize: 8),
-                ),
-              ],
+                  Text(
+                    'Detail & Penyesuaian Stok',
+                    style: TextStyle(color: Color(0xFF5F675C), fontSize: 8),
+                  ),
+                ],
+              ),
             ),
           ),
           Container(
